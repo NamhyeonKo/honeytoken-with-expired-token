@@ -1,0 +1,71 @@
+# 로컬 실행용. 운영에서는 Keycloak을 start-dev 대신 start로 띄우고 TLS, 외부 DB, 비밀 관리 도구를 쓴다.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      API_CLIENT_SECRET: ${API_CLIENT_SECRET:?}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?}
+    volumes:
+      - ./deploy/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'UP' <&3"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:8.8-alpine
+    command: redis-server --appendonly yes
+    volumes: ["honeytokens:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: ${HONEYTOKEN_GRACE_SECONDS:-5}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [default, decoy]
+    depends_on:
+      honeypot: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck: &healthcheck
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 3s
+      retries: 10
+
+  # 자원 서버하고만 통신한다. Keycloak, Redis, 인터넷에는 접근할 수 없다.
+  honeypot:
+    build: .
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--threads=8", "--worker-tmp-dir=/dev/shm", "honeytoken.honeypot:create_app()"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [decoy]
+    healthcheck: *healthcheck
+
+networks:
+  decoy:
+    internal: true
+
+volumes:
+  honeytokens:
