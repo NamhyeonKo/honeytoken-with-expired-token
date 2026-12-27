@@ -108,3 +108,5 @@ python log_monitoring.py
 
 ## 📄 라이선스 (License)
 [MIT License](LICENSE)
+
+MIT License는 코드에만 적용됩니다. 논문 PDF(`CISC-S_25_paper_146.pdf`)는 포함되지 않으며, 저작권은 저작권자에게 있습니다.
