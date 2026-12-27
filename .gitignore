@@ -7,4 +7,8 @@ __pycache__/
 env/
 venv/
 *.log
-honeytoken_detection.log
+
+*.egg-info/
+honeytoken.db*
+.pytest_cache/
+uv.lock
