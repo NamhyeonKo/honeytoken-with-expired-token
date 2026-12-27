@@ -63,9 +63,10 @@ class SlowNetwork(HTTPAdapter):
         return super().send(request, **kwargs)
 
 
-def false_positives(seconds=60, clients=20, threads=8, rotate_every=5):
+def false_positives(seconds=60, clients=20, threads=8, rotate_every=5,
+                    conditions=(("grace0", 8005, 1), ("grace5", 8006, 2)), output="1_false_positives.csv"):
     summary, lags, late = [], [], []
-    for service, port, db in (("grace0", 8005, 1), ("grace5", 8006, 2)):
+    for service, port, db in conditions:
         sessions = [new_session(port) for _ in range(clients)]
         outcomes, lock, started = Counter(), threading.Lock(), time.time()
         stop = started + seconds
@@ -108,8 +109,9 @@ def false_positives(seconds=60, clients=20, threads=8, rotate_every=5):
             values = compose("exec", "-T", "redis", "redis-cli", "-n", str(db), "mget", *keys).split() if keys else []
             registered = dict(zip(keys, map(float, values)))
             lags = [(round(e["time"] - registered[f"honeytoken:{e['jti']}"], 3),) for e in late]
-    write("1_false_positives.csv", ["condition", "requests", "rotations", "real", "decoy", "other"], summary)
-    write("1_late_arrivals.csv", ["seconds_after_registration"], lags)
+    write(output, ["condition", "requests", "rotations", "real", "decoy", "other"], summary)
+    if lags:
+        write("1_late_arrivals.csv", ["seconds_after_registration"], lags)
 
 
 # --- 실험 2: 탐지 범위 ---
@@ -179,7 +181,7 @@ def hammer(port, token, seconds, threads):
         return sum(pool.map(loop, range(threads)))
 
 
-def performance(rounds=5, requests_per_round=600, seconds=5):
+def performance(rounds=5, requests_per_round=600, seconds=5, suffix=""):
     token = new_session(8004).token["access_token"]
     latencies, throughput = [], []
     with ProcessPoolExecutor(4) as pool:
@@ -191,8 +193,8 @@ def performance(rounds=5, requests_per_round=600, seconds=5):
                 latencies += [(name, round_, round(timed(connection, token), 3)) for _ in range(requests_per_round)]
                 done = sum(f.result() for f in [pool.submit(hammer, VARIANTS[name], token, seconds, 4) for _ in range(4)])
                 throughput.append((name, round_, round(done / seconds, 1)))
-    write("3_latency.csv", ["variant", "round", "ms"], latencies)
-    write("3_throughput.csv", ["variant", "round", "requests_per_second"], throughput)
+    write(f"3_latency{suffix}.csv", ["variant", "round", "ms"], latencies)
+    write(f"3_throughput{suffix}.csv", ["variant", "round", "requests_per_second"], throughput)
 
 
 def redis_scale():
@@ -201,22 +203,29 @@ def redis_scale():
     print(output, flush=True)
 
 
-def indistinguishability(pairs=3000):
+def indistinguishability(pairs=3000, output="4_timing.csv"):
     session = new_session(8004)
     old = session.token["access_token"]
     session.refresh_token()
     tokens = {"real": session.token["access_token"], "decoy": old}
-    time.sleep(6)
+    time.sleep(6)  # api-full의 유예 시간 5초
     connection, rows = http.client.HTTPConnection("localhost", 8004), []
     for _ in range(100):
         timed(connection, tokens["real"]), timed(connection, tokens["decoy"])
     for _ in range(pairs):
         for name in random.sample(["real", "decoy"], 2):
             rows.append((name, round(timed(connection, tokens[name]), 3)))
-    write("4_timing.csv", ["server", "ms"], rows)
+    write(output, ["server", "ms"], rows)
 
 
-EXPERIMENTS = {f.__name__: f for f in (false_positives, coverage, performance, redis_scale, indistinguishability)}
+def after_fixes():
+    """첫 측정에서 찾은 문제를 고친 뒤 다시 잰다."""
+    false_positives(conditions=(("grace10", 8008, 4),), output="1_false_positives_after.csv")
+    performance(suffix="_after")
+    indistinguishability(output="4_timing_after.csv")
+
+
+EXPERIMENTS = {f.__name__: f for f in (false_positives, coverage, performance, redis_scale, indistinguishability, after_fixes)}
 
 if __name__ == "__main__":
     random.seed(20261228)

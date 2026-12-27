@@ -1,12 +1,15 @@
 """자원 서버. 논문 4.1의 순서대로 허니토큰을 먼저 검사하고, 아니면 introspection으로 유효성을 확인한다."""
+import logging
 import os
+import random
 import time
+from collections import defaultdict, deque
 
 import redis
 from flask import Flask, g, jsonify, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .detector import Detector, configure_logging
+from .detector import Detector, configure_logging, emit
 from .honeypot import Honeypot
 from .tokens import AuthServerUnavailable, InvalidToken, TokenVerifier
 
@@ -24,7 +27,7 @@ def from_env():
     detector = Detector(
         redis.Redis.from_url(env["REDIS_URL"], socket_timeout=1, socket_connect_timeout=1),
         retention=int(env.get("HONEYTOKEN_RETENTION_SECONDS", 7 * 86400)),
-        grace=float(env.get("HONEYTOKEN_GRACE_SECONDS", 5)),
+        grace=float(env.get("HONEYTOKEN_GRACE_SECONDS", 10)),
     )
     return verifier, detector, Honeypot(env.get("HONEYPOT_URL"))
 
@@ -48,11 +51,29 @@ def create_app(verifier=None, detector=None, honeypot=None):
 
     @app.errorhandler(AuthServerUnavailable)
     @app.errorhandler(redis.RedisError)
-    def unavailable(_error):
+    def unavailable(error):
+        emit(logging.ERROR, "dependency.unavailable", error=type(error.__cause__ or error).__name__, path=request.path)
         return jsonify(error="temporarily_unavailable"), 503
+
+    # 허니팟이 실제 API보다 빠르거나 느리면 응답 시간만으로 들킨다. 최근 실제 응답 시간에 맞춰 답한다.
+    durations = defaultdict(lambda: deque(maxlen=500))
+
+    @app.after_request
+    def match_timing(response):
+        recent = durations[request.method, request.endpoint]
+        if "claims" in g:
+            recent.append(time.perf_counter() - g.started)
+        elif "lured" in g and recent:
+            ready = g.started + random.choice(recent)
+            # sleep은 0.1ms쯤 늦게 깨어나므로 마지막 0.3ms는 직접 기다린다.
+            time.sleep(max(0, ready - time.perf_counter() - 0.0003))
+            while time.perf_counter() < ready:
+                pass
+        return response
 
     @app.before_request
     def authenticate():
+        g.started = time.perf_counter()
         # 라우트마다 붙이지 않고 전체에 적용해, 공격자가 없는 경로를 뒤지는 행동도 허니팟이 받는다.
         if request.path == "/healthz":
             return None
@@ -68,6 +89,7 @@ def create_app(verifier=None, detector=None, honeypot=None):
             decoy = honeypot.respond(claims, request)
             if decoy is None:
                 raise InvalidToken
+            g.lured = True
             return decoy
         if claims["exp"] <= time.time():
             # 등록되지 않은 만료 토큰은 정상 사용자의 것일 수 있어 가짜 데이터를 주지 않고 거부한다.

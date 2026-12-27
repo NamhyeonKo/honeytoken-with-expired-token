@@ -38,7 +38,7 @@ services:
       OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
       REDIS_URL: redis://redis:6379/0
       HONEYPOT_URL: http://honeypot:8000
-      HONEYTOKEN_GRACE_SECONDS: ${HONEYTOKEN_GRACE_SECONDS:-5}
+      HONEYTOKEN_GRACE_SECONDS: ${HONEYTOKEN_GRACE_SECONDS:-10}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -56,7 +56,7 @@ services:
   # 자원 서버하고만 통신한다. Keycloak, Redis, 인터넷에는 접근할 수 없다.
   honeypot:
     build: .
-    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--threads=8", "--worker-tmp-dir=/dev/shm", "honeytoken.honeypot:create_app()"]
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--threads=8", "--worker-tmp-dir=/dev/shm", "honeytoken.honeypot:create_app()"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

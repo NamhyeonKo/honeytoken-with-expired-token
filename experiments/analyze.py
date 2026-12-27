@@ -57,7 +57,7 @@ def auc(a, b):
 
 def false_positives():
     print("\n## 1. 오탐")
-    rows = {r["condition"]: r for r in read("1_false_positives.csv")}
+    rows = {r["condition"]: r for name in ("1_false_positives.csv", "1_false_positives_after.csv") for r in read(name)}
     for name, row in rows.items():
         total, decoy = int(row["requests"]), int(row["decoy"])
         low, high = wilson(decoy, total)
@@ -75,7 +75,7 @@ def false_positives():
         rate = rates[g * 10]
         ax.plot(g, rate, "o", color=BLUE, markersize=8, markeredgecolor=SURFACE, markeredgewidth=2)
         ax.annotate(f"{g}초: {rate:.2f}%", (g, rate), xytext=(8, 8), textcoords="offset points")
-    ax.set(xlabel="유예 시간 (초)", ylabel="요청당 오탐률 (%)", title="유예 시간을 둘수록 정상 사용자의 오탐이 줄어든다", ylim=(0, None))
+    ax.set(xlabel="유예 시간 (초)", ylabel="요청당 오탐률 (%)", title="유예 시간을 둘수록 정상 사용자의 오탐이 줄어든다", ylim=(0, 1.6))
     return fig, "1_false_positives.png"
 
 
@@ -104,19 +104,25 @@ def coverage():
     return fig, "2_coverage.png"
 
 
-def performance():
-    print("\n## 3. 성능")
+def latency_table(names, suffix):
     data, rate = defaultdict(list), defaultdict(list)
-    for r in read("3_latency.csv"):
+    for r in read(f"3_latency{suffix}.csv"):
         data[r["variant"]].append(float(r["ms"]))
-    for r in read("3_throughput.csv"):
+    for r in read(f"3_throughput{suffix}.csv"):
         rate[r["variant"]].append(float(r["requests_per_second"]))
-    names = [("signature", "서명 검증만"), ("redis", "+ Redis"), ("introspection", "+ introspection"), ("full", "전체")]
     base = quantile(data["signature"], 0.95)
     for key, label in names:
         p50, p95, p99 = (quantile(data[key], q) for q in (0.5, 0.95, 0.99))
         print(f"{label}: p50 {p50:.2f} p95 {p95:.2f} p99 {p99:.2f} ms (p95 {p95 - base:+.2f}), 처리량 중앙값 {quantile(rate[key], 0.5):.0f}/s (범위 {min(rate[key]):.0f}~{max(rate[key]):.0f})")
     print(f"introspection 뒤에 Redis를 더할 때 p95: {quantile(data['full'], .95) - quantile(data['introspection'], .95):+.2f} ms")
+    return data
+
+
+def performance():
+    names = [("signature", "서명 검증만"), ("redis", "+ Redis"), ("introspection", "+ introspection"), ("full", "전체")]
+    for suffix, label in (("", "첫 측정"), ("_after", "연결 재사용 후")):
+        print(f"\n## 3. 성능 ({label})")
+        data = latency_table(names, suffix)
     scale = defaultdict(list)
     for r in read("3_redis_scale.csv"):
         scale[int(r["keys"])].append((float(r["p50_us"]), float(r["p95_us"]), float(r["memory_mb"])))
@@ -126,7 +132,7 @@ def performance():
     values = [quantile(data[k], 0.5) for k, _ in names]
     ax.barh([label for _, label in names], values, height=0.5, color=BLUE)
     for i in range(len(names)):
-        ax.annotate(f"{values[i]:.1f}ms", (values[i], i), xytext=(6, 0), textcoords="offset points", va="center")
+        ax.annotate(f"{values[i]:.2f}ms", (values[i], i), xytext=(6, 0), textcoords="offset points", va="center")
     ax.invert_yaxis()
     ax.spines["bottom"].set_visible(False)
     ax.set(xticks=[], xlim=(0, max(values) * 1.35), title="응답 시간 중앙값: 비용은 대부분 introspection에서 나온다")
@@ -135,23 +141,25 @@ def performance():
 
 
 def indistinguishability():
-    print("\n## 4. 구분 불가능성")
-    data = defaultdict(list)
-    for r in read("4_timing.csv"):
-        data[r["server"]].append(float(r["ms"]))
-    for name, values in data.items():
-        print(f"{name}: p50 {quantile(values, .5):.2f} p95 {quantile(values, .95):.2f} ms")
-    rng = random.Random(0)
-    for k in (1, 5, 10, 30):
-        medians = {n: [quantile(rng.sample(v, k), .5) for _ in range(3000)] if k > 1 else v for n, v in data.items()}
-        print(f"요청 {k}개의 중앙값으로 구분: AUC {auc(medians['real'], medians['decoy']):.3f}")
-    fig, ax = plt.subplots(figsize=(6.4, 3.4))
-    top = quantile(data["real"] + data["decoy"], 0.99)
-    for color, (name, label) in zip((BLUE, ORANGE), (("real", "실제 API"), ("decoy", "허니팟"))):
-        values = sorted(data[name])
-        ax.plot(values, [100 * (i + 1) / len(values) for i in range(len(values))], color=color, linewidth=2, label=label)
-    ax.set(xlim=(0, top), xlabel="응답 시간 (ms)", ylabel="누적 비율 (%)", title="실제 API와 허니팟의 응답 시간 분포", ylim=(0, 100))
-    ax.legend(frameon=False, loc="lower right")
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.6), sharey=True, sharex=True)
+    for ax, suffix, label in zip(axes, ("", "_after"), ("첫 측정", "응답 시간을 맞춘 뒤")):
+        print(f"\n## 4. 구분 불가능성 ({label})")
+        data = defaultdict(list)
+        for r in read(f"4_timing{suffix}.csv"):
+            data[r["server"]].append(float(r["ms"]))
+        for name, values in sorted(data.items()):
+            print(f"{name}: p50 {quantile(values, .5):.2f} p95 {quantile(values, .95):.2f} ms")
+        rng, scores = random.Random(0), {}
+        for k in (1, 5, 10, 30):
+            medians = {n: [quantile(rng.sample(v, k), .5) for _ in range(3000)] if k > 1 else v for n, v in data.items()}
+            scores[k] = auc(medians["real"], medians["decoy"])
+            print(f"요청 {k}개로 구분: AUC {scores[k]:.3f}")
+        for color, (name, server) in zip((BLUE, ORANGE), (("real", "실제 API"), ("decoy", "허니팟"))):
+            values = sorted(data[name])
+            ax.plot(values, [100 * (i + 1) / len(values) for i in range(len(values))], color=color, linewidth=2, label=server)
+        ax.set(xlim=(1, 3), ylim=(0, 100), xlabel="응답 시간 (ms)", title=f"{label} (AUC {scores[1]:.2f})")
+    axes[0].set_ylabel("누적 비율 (%)")
+    axes[0].legend(frameon=False, loc="lower right")
     return fig, "4_timing.png"
 
 

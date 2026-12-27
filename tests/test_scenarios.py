@@ -34,11 +34,11 @@ class Idp:
     def __init__(self):
         self.inactive, self.calls, self.down = set(), 0, False
 
-    def post(self, _url, data, auth, timeout):
+    def post(self, session, _url, data, timeout):
         self.calls += 1
         if self.down:
             raise requests.ConnectionError
-        assert auth == (API, "secret")
+        assert session.auth == (API, "secret")
         response = requests.Response()
         response.status_code = 200
         response._content = json.dumps({"active": data["token"] not in self.inactive}).encode()
@@ -48,7 +48,7 @@ class Idp:
 @pytest.fixture
 def idp(monkeypatch):
     idp = Idp()
-    monkeypatch.setattr("honeytoken.tokens.requests.post", idp.post)
+    monkeypatch.setattr(requests.Session, "post", lambda session, url, **kwargs: idp.post(session, url, **kwargs))
     return idp
 
 
@@ -77,7 +77,7 @@ class Decoy:
 @pytest.fixture
 def decoy(monkeypatch):
     decoy = Decoy()
-    monkeypatch.setattr("honeytoken.honeypot.requests.request", decoy.request)
+    monkeypatch.setattr(requests.Session, "request", lambda _session, method, url, **kwargs: decoy.request(method, url, **kwargs))
     return decoy
 
 
@@ -277,6 +277,21 @@ def test_grace_period_serves_in_flight_requests(client, detector, decoy, events)
     assert events[1]["reason"] == "honeytoken" and decoy.requests
 
 
+def test_honeypot_response_time_follows_the_real_one(client, honeytoken, detector, monkeypatch):
+    lookup = detector.lookup
+
+    def slow_for_real_tokens(claims):
+        state = lookup(claims)
+        if state is None:
+            time.sleep(0.05)
+        return state
+    monkeypatch.setattr(detector, "lookup", slow_for_real_tokens)
+    call(client, make_token())
+    start = time.perf_counter()
+    call(client, honeytoken)
+    assert 0.05 <= time.perf_counter() - start < 0.2
+
+
 def test_registration_expires(client, detector):
     old = make_token(age=200, jti="old")
     register(client, make_token(), old)
@@ -293,9 +308,10 @@ def test_redis_outage_does_not_block_users(client, detector, events, monkeypatch
     assert register(client, make_token(), make_token(age=200)).status_code == 503
 
 
-def test_auth_server_outage_fails_closed(client, idp):
+def test_auth_server_outage_fails_closed(client, idp, events):
     idp.down = True
     assert call(client, make_token()).status_code == 503
+    assert (events[0]["event"], events[0]["error"]) == ("dependency.unavailable", "ConnectionError")
 
 
 def test_jwks_outage_fails_closed(idp, detector, monkeypatch):

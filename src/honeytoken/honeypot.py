@@ -27,6 +27,7 @@ class Honeypot:
 
     def __init__(self, url=None):
         self.url = url and url.rstrip("/")
+        self.session = requests.Session()
 
     def respond(self, claims, incoming):
         """공격자의 요청을 허니팟에 넘기고 그 응답을 돌려준다. 허니팟을 쓸 수 없으면 None."""
@@ -35,7 +36,7 @@ class Honeypot:
         identity = {"jti": claims["jti"], "sub": claims["sub"], "username": claims.get("preferred_username")}
         try:
             # 토큰은 넘기지 않는다. 허니팟이 침해돼도 자격 증명이 새지 않아야 한다.
-            decoy = requests.request(
+            decoy = self.session.request(
                 incoming.method, self.url + quote(incoming.path), params=incoming.query_string,
                 data=incoming.get_data(), timeout=TIMEOUT, allow_redirects=False,
                 headers={"Content-Type": incoming.headers.get("Content-Type", ""), CLAIMS_HEADER: json.dumps(identity)},
