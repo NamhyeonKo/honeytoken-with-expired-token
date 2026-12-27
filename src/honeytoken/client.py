@@ -35,7 +35,7 @@ class RotatingSession(OAuth2Session):
             return token
 
     def _register(self, previous, current):
-        # 등록에 실패해도 사용자의 작업은 계속한다. 이전 토큰은 만료된 뒤 쓰이면 'expired'로 탐지된다.
+        # 등록에 실패해도 사용자의 작업은 계속한다. 이전 토큰은 만료된 뒤에 쓰이면 'expired'로 기록된다.
         try:
             requests.post(
                 self.rotated_url, json={"previous_token": previous},

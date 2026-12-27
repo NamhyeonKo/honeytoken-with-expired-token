@@ -25,6 +25,7 @@ jobs:
       - run: docker compose up -d --build --wait --wait-timeout 240
       - run: uv run --locked --extra client --env-file .env examples/replay_attack.py
       - run: |
-          docker compose logs api --no-log-prefix | grep '"reason": "rotated"'
+          docker compose logs api --no-log-prefix | grep '"reason": "honeytoken"'
+          docker compose logs honeypot --no-log-prefix | grep '"path": "/api/admin"'
       - if: failure()
         run: docker compose logs

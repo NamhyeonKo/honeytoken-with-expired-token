@@ -33,21 +33,24 @@ class Detector:
         # nx: 재전송된 등록 요청이 유예 시간을 다시 늘리지 못하게 한다.
         self.redis.set(f"honeytoken:{claims['jti']}", time.time(), ex=self.retention, nx=True)
 
-    def is_honeytoken(self, claims):
+    def lookup(self, claims):
+        """허니토큰이면 "honeytoken", 등록 직후 유예 시간이면 "grace", 아니면 None."""
         try:
             registered = self.redis.get(f"honeytoken:{claims['jti']}")
         except redis.RedisError as error:
             # 탐지는 인증에 덧붙인 계층이므로 Redis 장애가 서비스 장애로 번지지 않게 한다.
             emit(logging.ERROR, "honeytoken.store_unavailable", error=type(error).__name__)
-            return False
-        # 교체 직전에 보낸 요청이 늦게 도착할 수 있어 등록 직후에는 탐지하지 않는다.
-        return registered is not None and time.time() - float(registered) >= self.grace
+            return None
+        if registered is None:
+            return None
+        # 교체 직전에 보낸 정상 요청이 늦게 도착할 수 있어 등록 직후에는 함정으로 쓰지 않는다.
+        return "honeytoken" if time.time() - float(registered) >= self.grace else "grace"
 
     def report(self, reason, claims, request):
         """토큰 원문은 그 자체가 자격 증명이므로 남기지 않고 jti로 추적한다."""
         emit(
-            logging.WARNING, "honeytoken.used",
-            reason=reason, severity="high" if reason == "rotated" else "low",
+            logging.WARNING, "token.suspicious",
+            reason=reason, severity="high" if reason == "honeytoken" else "low",
             jti=claims["jti"], sub=claims["sub"], sid=claims["sid"],
             username=claims.get("preferred_username"), client_id=claims.get("azp"),
             ip=request.remote_addr, user_agent=request.headers.get("User-Agent"),

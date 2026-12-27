@@ -29,19 +29,20 @@ def submit_login_form(url):
     requests.get(result.headers["Location"], timeout=10)
 
 
-def attack(token):
-    return requests.get(f"{API}/api/me", headers={"Authorization": f"Bearer {token}", "User-Agent": "attacker"}, timeout=10)
+def attack(token, path="/api/documents"):
+    return requests.get(API + path, headers={"Authorization": f"Bearer {token}", "User-Agent": "attacker"}, timeout=10)
 
 
 def step(message, response, expected):
-    print(f"{message}: {response.status_code} {response.text.strip()}")
+    body = response.json() if response.headers["Content-Type"] == "application/json" else ""
+    print(f"{message}: {response.status_code} {body}")
     assert response.status_code == expected
 
 
 def main():
     user = login(ISSUER, "honeytoken-cli", API, leeway=0,
                  open_url=lambda url: threading.Thread(target=submit_login_form, args=(url,)).start())
-    step("정상 사용자 접근", user.get(f"{API}/api/me"), 200)
+    step("정상 사용자 접근", user.get(f"{API}/api/documents"), 200)
 
     stolen = user.token["access_token"]
     step("재발급 전, 탈취한 토큰 (막지 못하는 구간)", attack(stolen), 200)
@@ -57,8 +58,15 @@ def main():
     print(f"토큰 재발급과 동시 요청 8개: {statuses}")
 
     time.sleep(GRACE + 0.5)
-    step("재발급 후, 탈취한 토큰 (탐지됨)", attack(stolen), 401)
-    step("정상 사용자는 영향 없음", user.get(f"{API}/api/me"), 200)
+    print("\n--- 재발급 후: 탈취한 토큰은 허니토큰이 되고, 공격자는 허니팟에서 가짜 데이터를 본다 ---")
+    lure = attack(stolen)
+    step("공격자가 문서 목록 조회", lure, 200)
+    step("공격자가 문서 열람", attack(stolen, f"/api/documents/{lure.json()[0]['id']}"), 200)
+    step("공격자가 관리자 경로 탐색", attack(stolen, "/api/admin?debug=1"), 404)
+    print()
+    real = user.get(f"{API}/api/documents")
+    step("정상 사용자는 영향 없음", real, 200)
+    assert real.json() != lure.json()
 
     current = user.token["access_token"]
     requests.post(f"{ISSUER}/protocol/openid-connect/logout", timeout=10,
