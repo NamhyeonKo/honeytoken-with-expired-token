@@ -1,0 +1,135 @@
+# docker compose -f compose.yaml -f experiments/compose.yaml up -d --build --wait
+services:
+  api:
+    image: honeytoken-api
+  api-signature:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "5"
+      VARIANT: signature
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8001:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-redis-only:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "5"
+      VARIANT: redis
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8002:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-introspection-only:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "5"
+      VARIANT: introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8003:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-full:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/0
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "5"
+      VARIANT: redis+introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8004:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-grace0:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/1
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "0"
+      VARIANT: redis+introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8005:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-grace5:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/2
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "5"
+      VARIANT: redis+introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8006:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-grace10:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/4
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "10"
+      VARIANT: redis+introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8008:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  api-scaled:
+    image: honeytoken-api
+    environment:
+      OIDC_ISSUER: http://localhost:8080/realms/demo
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/demo
+      OIDC_CLIENT_ID: honeytoken-api
+      OIDC_CLIENT_SECRET: ${API_CLIENT_SECRET}
+      REDIS_URL: redis://redis:6379/3
+      HONEYPOT_URL: http://honeypot:8000
+      HONEYTOKEN_GRACE_SECONDS: "0.5"
+      VARIANT: redis+introspection
+    command: ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--pythonpath=/experiments", "variants:create_app()"]
+    volumes: ["./experiments:/experiments:ro"]
+    networks: [default, decoy]
+    ports: ["127.0.0.1:8007:8000"]
+    depends_on: { api: { condition: service_healthy } }
+  redis-scale:
+    image: redis:8.8-alpine
+    command: redis-server --save "" --appendonly no

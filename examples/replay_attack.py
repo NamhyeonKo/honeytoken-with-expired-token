@@ -16,7 +16,7 @@ from honeytoken.client import login
 
 ISSUER, API = "http://localhost:8080/realms/demo", "http://localhost:8000"
 PASSWORD = os.environ["DEMO_USER_PASSWORD"]
-GRACE = float(os.environ.get("HONEYTOKEN_GRACE_SECONDS", 5))
+GRACE = float(os.environ.get("HONEYTOKEN_GRACE_SECONDS", 10))
 
 
 def submit_login_form(url):

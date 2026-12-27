@@ -6,4 +6,4 @@ COPY src src
 RUN uv sync --locked --no-dev --no-editable --extra server --no-cache
 USER nobody
 EXPOSE 8000
-CMD ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--access-logfile=-", "honeytoken.server:create_app()"]
+CMD ["/app/.venv/bin/gunicorn", "--bind=0.0.0.0:8000", "--no-control-socket", "--workers=2", "--threads=8", "--worker-tmp-dir=/dev/shm", "--access-logfile=-", "honeytoken.server:create_app()"]
