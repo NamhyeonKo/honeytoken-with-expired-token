@@ -6,15 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  unit:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.10", "3.14"]
+        python: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -e . "pytest>=8"
-      - run: pytest -q
+      - run: pipx install uv
+      - run: uv run --locked --python ${{ matrix.python }} --all-extras pytest -q
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install uv
+      - run: for v in KEYCLOAK_ADMIN_PASSWORD API_CLIENT_SECRET DEMO_USER_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - run: uv run --locked --extra client --env-file .env examples/replay_attack.py
+      - run: docker compose logs api --no-log-prefix | grep '"reason": "rotated"'
+      - if: failure()
+        run: docker compose logs

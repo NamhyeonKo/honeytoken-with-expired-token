@@ -9,6 +9,4 @@ venv/
 *.log
 
 *.egg-info/
-honeytoken.db*
 .pytest_cache/
-uv.lock
