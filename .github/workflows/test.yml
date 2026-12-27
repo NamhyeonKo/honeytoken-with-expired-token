@@ -24,6 +24,7 @@ jobs:
       - run: for v in KEYCLOAK_ADMIN_PASSWORD API_CLIENT_SECRET DEMO_USER_PASSWORD; do echo "$v=$(openssl rand -hex 24)"; done > .env
       - run: docker compose up -d --build --wait --wait-timeout 240
       - run: uv run --locked --extra client --env-file .env examples/replay_attack.py
-      - run: docker compose logs api --no-log-prefix | grep '"reason": "rotated"'
+      - run: |
+          docker compose logs api --no-log-prefix | grep '"reason": "rotated"'
       - if: failure()
         run: docker compose logs
